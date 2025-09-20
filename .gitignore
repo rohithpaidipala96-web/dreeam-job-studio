@@ -9,3 +9,8 @@ web/
 # python caches
 __pycache__/
 *.pyc
+
+# venvs
+api/venv/
+.venv/
+venv/
