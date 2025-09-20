@@ -1,1 +1,11 @@
 web/
+
+# ignore virtualenvs
+api/venv/
+.venv/
+venv/
+# ignore nested web repo
+web/
+# python caches
+__pycache__/
+*.pyc
