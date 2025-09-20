@@ -1,0 +1,6 @@
+{
+  "IT Support / Help Desk": ["Active Directory","Group Policy","Windows 10","Windows 11","macOS","ServiceNow","Ticketing","Printer troubleshooting","VPN","Outlook","O365","Intune","Jamf","SCCM","Remote Desktop"],
+  "NOC / SOC Tier 1": ["SIEM","Splunk","Elastic","Kibana","Log monitoring","Incident response","Runbooks","Ticketing","On-call","TLS","Firewall","IDS","IPS"],
+  "QA Analyst / Business Analyst": ["Test cases","Test plan","Bug report","Jira","Agile","UAT","API testing","Postman","SQL","Requirements gathering","Stakeholders","Acceptance criteria"],
+  "Junior Data Analyst": ["Excel","Pivot tables","VLOOKUP","JOIN","SQL","Python","Pandas","Matplotlib","CSV","Dashboard","ETL","Data cleaning"]
+}

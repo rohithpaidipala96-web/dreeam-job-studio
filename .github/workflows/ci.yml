@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff mypy bandit
+          pip install -r requirements.txt
+      - name: Lint (ruff)
+        run: |
+          ruff check .
+      - name: Typecheck (mypy)
+        run: |
+          mypy --ignore-missing-imports .
+      - name: Run tests
+        run: |
+          pytest -q
+      - name: Security scan (bandit)
+        run: |
+          bandit -r . -q
+      - name: Build Docker image
+        run: |
+          docker build -t dreamjobstudio:${{ github.sha }} .
