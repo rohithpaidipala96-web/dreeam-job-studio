@@ -6,7 +6,9 @@ from typing import List, Dict, Optional
 from uuid import uuid4
 import os, json, re
 import requests
-from datetime import date, datetime
+import httpx
+import asyncio
+from datetime import date, datetime, timedelta
 import logging
 import time
 from pydantic import Field
@@ -34,6 +36,30 @@ except Exception:
 # Basic logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Rate limiting and caching configurations
+RATE_LIMIT_PER_MINUTE = int(os.environ.get("RATE_LIMIT_PER_MIN", "60"))
+CACHE_TTL = int(os.environ.get("CACHE_TTL", "3600"))  # 1 hour default
+MAX_RETRIES = 3
+BACKOFF_FACTOR = 2
+
+# Async HTTP client for better performance
+# User-Agent header to mimic a browser
+UA_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0 Safari/537.36"
+    ),
+    "Accept": "application/json,text/html",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+async_client = httpx.AsyncClient(
+    timeout=30.0,
+    limits=httpx.Limits(max_keepalive_connections=20, max_connections=100),
+    headers=UA_HEADERS
+)
 
 # ----------------------------
 # Paths & startup
@@ -69,54 +95,173 @@ read_json(PROGRESS_FILE, {
     "last_quest_date": None
 })
 
-# ----------------------------
-# Constants
-# ----------------------------
-ROLES: Dict[str, List[str]] = {
-    "IT Support / Help Desk": [
-        "Active Directory","Group Policy","Windows 10","Windows 11","macOS","ServiceNow","Ticketing",
-        "Printer troubleshooting","VPN","Outlook","O365","Intune","Jamf","SCCM","Remote Desktop"
-    ],
-    "NOC / SOC Tier 1": [
-        "SIEM","Splunk","Elastic","Kibana","Log monitoring","Incident response","Runbooks",
-        "Ticketing","On-call","TLS","Firewall","IDS","IPS"
-    ],
-    "QA Analyst / Business Analyst": [
-        "Test cases","Test plan","Bug report","Jira","Agile","UAT","API testing","Postman",
-        "SQL","Requirements gathering","Stakeholders","Acceptance criteria"
-    ],
-    "Junior Data Analyst": [
-        "Excel","Pivot tables","VLOOKUP","JOIN","SQL","Python","Pandas","Matplotlib",
-        "CSV","Dashboard","ETL","Data cleaning"
-    ],
+# Read roles and keywords
+ROLES_FILE = os.path.join(DATA_DIR, "roles_keywords.json")
+data = read_json(ROLES_FILE, {})
+ROLES = data.get("ROLES", {})
+ROLE_QUERY_SYNONYMS = data.get("ROLE_QUERY_SYNONYMS", {})
+
+# Job board platform APIs
+PLATFORM_APIS = {
+    "linkedin": "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search",
+    "indeed": "https://www.indeed.com/jobs",
+    "wellfound": "https://www.wellfound.com/jobs",
+    "ycombinator": "https://www.workatastartup.com/jobs",
+    "glassdoor": "https://www.glassdoor.com/Job/jobs.htm",
 }
 
-# “Search synonyms” used by /feeds/auto when user picks a role
-ROLE_QUERY_SYNONYMS: Dict[str, List[str]] = {
-    "IT Support / Help Desk": ["support","help desk","service desk","it support","desktop support","technical support"],
-    "NOC / SOC Tier 1": ["noc","soc","security operations","network operations","monitoring","siem","splunk"],
-    "QA Analyst / Business Analyst": ["qa","quality assurance","tester","test engineer","business analyst","ba","uat"],
-    "Junior Data Analyst": ["data analyst","analyst","sql","junior analyst"],
+# User-Agent header to mimic a browser (some boards require it)
+UA_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0 Safari/537.36"
+    ),
+    "Accept": "application/json,text/html",
+    "Accept-Language": "en-US,en;q=0.9",
 }
 
-# Known company → source “hints” for /feeds/auto
+# Known company → source "hints" for /feeds/auto
 COMPANY_SOURCE_HINTS = {
-    # greenhouse boards
+    # Greenhouse boards
     "cloudflare": {"source": "greenhouse", "board": "cloudflare"},
     "databricks": {"source": "greenhouse", "board": "databricks"},
     "datadog": {"source": "greenhouse", "board": "datadog"},
     "atlassian": {"source": "greenhouse", "board": "atlassian"},
     "airbnb": {"source": "greenhouse", "board": "airbnb"},
     "doordash": {"source": "greenhouse", "board": "doordash"},
-
-    # lever companies
-    "rippling": {"source": "lever", "company": "rippling"},
-    "brex": {"source": "lever", "company": "brex"},
-    "robinhood": {"source": "lever", "company": "robinhood"},
-    "linear": {"source": "lever", "company": "linear"},
-    "ramp": {"source": "lever", "company": "ramp"},
-    "loom": {"source": "lever", "company": "loom"},
+    "coinbase": {"source": "greenhouse", "board": "coinbase"},
+    "stripe": {"source": "greenhouse", "board": "stripe"},
+    "discord": {"source": "greenhouse", "board": "discord"},
+    "notion": {"source": "greenhouse", "board": "notion"},
+    "plaid": {"source": "greenhouse", "board": "plaid"},
+    "gitlab": {"source": "greenhouse", "board": "gitlab"},
+    "square": {"source": "greenhouse", "board": "square"},
+    "elastic": {"source": "greenhouse", "board": "elastic"},
+    "zapier": {"source": "greenhouse", "board": "zapier"},
+    "twilio": {"source": "greenhouse", "board": "twilio"},
+    "palantir": {"source": "greenhouse", "board": "palantir"},
+    "dropbox": {"source": "greenhouse", "board": "dropbox"},
+    "robinhood": {"source": "greenhouse", "board": "robinhood"},
+    "instacart": {"source": "greenhouse", "board": "instacart"},
+    "affirm": {"source": "greenhouse", "board": "affirm"},
+    "asana": {"source": "greenhouse", "board": "asana"},
+    "faire": {"source": "greenhouse", "board": "faire"},
+    "sourcegraph": {"source": "greenhouse", "board": "sourcegraph"},
+    "postman": {"source": "greenhouse", "board": "postman"},
+    "scale": {"source": "greenhouse", "board": "scale"},
+    "benchling": {"source": "greenhouse", "board": "benchling"},
+    "nextdoor": {"source": "greenhouse", "board": "nextdoor"},
+    "digitalocean": {"source": "greenhouse", "board": "digitalocean"},
+    "segment": {"source": "greenhouse", "board": "segment"},
+    # Lever boards
+    "figma": {"source": "lever", "board": "figma"},
+    "vercel": {"source": "lever", "board": "vercel"},
+    "linear": {"source": "lever", "board": "linear"},
+    "ramp": {"source": "lever", "board": "ramp"},
+    "loom": {"source": "lever", "board": "loom"},
+    "reddit": {"source": "lever", "board": "reddit"},
+    "airtable": {"source": "lever", "board": "airtable"},
+    "samsara": {"source": "lever", "board": "samsara"},
+    "confluent": {"source": "lever", "board": "confluent"},
+    "retool": {"source": "lever", "board": "retool"},
+    "snowflake": {"source": "lever", "board": "snowflake"},
+    "netflix": {"source": "lever", "board": "netflix"},
+    "rippling": {"source": "lever", "board": "rippling"},
+    "clickhouse": {"source": "lever", "board": "clickhouse"},
+    "anthropic": {"source": "lever", "board": "anthropic"},
+    "temporal": {"source": "lever", "board": "temporal"},
+    "replicate": {"source": "lever", "board": "replicate"},
+    "replit": {"source": "lever", "board": "replit"},
+    "runwayml": {"source": "lever", "board": "runway"},
+    "huggingface": {"source": "lever", "board": "huggingface"},
+        # More Greenhouse boards
+    "auth0": {"source": "greenhouse", "board": "auth0"},
+    "carta": {"source": "greenhouse", "board": "carta"},
+    "chime": {"source": "greenhouse", "board": "chime"},
+    "cockroach": {"source": "greenhouse", "board": "cockroach"},
+    "coursera": {"source": "greenhouse", "board": "coursera"},
+    "deel": {"source": "greenhouse", "board": "deel"},
+    "docker": {"source": "greenhouse", "board": "docker"},
+    "fastly": {"source": "greenhouse", "board": "fastly"},
+    "flexport": {"source": "greenhouse", "board": "flexport"},
+    "gong": {"source": "greenhouse", "board": "gong"},
+    "hashicorp": {"source": "greenhouse", "board": "hashicorp"},
+    "miro": {"source": "greenhouse", "board": "miro"},
+    "mux": {"source": "greenhouse", "board": "mux"},
+    "newrelic": {"source": "greenhouse", "board": "newrelic"},
+    "niantic": {"source": "greenhouse", "board": "niantic"},
+    "notion": {"source": "greenhouse", "board": "notion"},
+    "plaid": {"source": "greenhouse", "board": "plaid"},
+    "planetscale": {"source": "greenhouse", "board": "planetscale"},
+    "quora": {"source": "greenhouse", "board": "quora"},
+    "razorpay": {"source": "greenhouse", "board": "razorpay"},
+    "redis": {"source": "greenhouse", "board": "redis"},
+    "remix": {"source": "greenhouse", "board": "remix"},
+    "retool": {"source": "greenhouse", "board": "retool"},
+    "roblox": {"source": "greenhouse", "board": "roblox"},
+    "samsara": {"source": "greenhouse", "board": "samsara"},
+    "scale": {"source": "greenhouse", "board": "scale"},
+    "segment": {"source": "greenhouse", "board": "segment"},
+    "snyk": {"source": "greenhouse", "board": "snyk"},
+    "supabase": {"source": "greenhouse", "board": "supabase"},
+    "temporal": {"source": "greenhouse", "board": "temporal"},
+    "vercel": {"source": "greenhouse", "board": "vercel"},
+    
+    # More Lever boards
+    "amplitude": {"source": "lever", "board": "amplitude"},
+    "asana": {"source": "lever", "board": "asana"},
+    "brex": {"source": "lever", "board": "brex"},
+    "canva": {"source": "lever", "board": "canva"},
+    "databricks": {"source": "lever", "board": "databricks"},
+    "discord": {"source": "lever", "board": "discord"},
+    "figma": {"source": "lever", "board": "figma"},
+    "gitlab": {"source": "lever", "board": "gitlab"},
+    "notion": {"source": "lever", "board": "notion"},
+    "optimizely": {"source": "lever", "board": "optimizely"},
+    "pantheon": {"source": "lever", "board": "pantheon"},
+    "quora": {"source": "lever", "board": "quora"},
+    "reddit": {"source": "lever", "board": "reddit"},
+    "rippling": {"source": "lever", "board": "rippling"},
+    "robinhood": {"source": "lever", "board": "robinhood"},
+    "sentry": {"source": "lever", "board": "sentry"},
+    "shopify": {"source": "lever", "board": "shopify"},
+    "slack": {"source": "lever", "board": "slack"},
+    "snowflake": {"source": "lever", "board": "snowflake"},
+    "stripe": {"source": "lever", "board": "stripe"},
+    "twitch": {"source": "lever", "board": "twitch"},
+    "uber": {"source": "lever", "board": "uber"},
+    "zendesk": {"source": "lever", "board": "zendesk"},
+    "zoom": {"source": "lever", "board": "zoom"}
 }
+
+# Circuit breaker configuration
+CIRCUIT_BREAKER_CONFIG = {
+    "max_failures": 5,
+    "reset_timeout": 300,  # 5 minutes
+    "half_open_timeout": 60  # 1 minute
+}
+
+# Metrics tracking
+if Counter:
+    JOB_FETCH_DURATION = Histogram(
+        'job_fetch_duration_seconds',
+        'Time spent fetching jobs from sources',
+        ['source', 'company'],
+        registry=_metrics_registry
+    )
+    JOB_FETCH_ERRORS = Counter(
+        'job_fetch_errors_total',
+        'Number of job fetch errors',
+        ['source', 'company'],
+        registry=_metrics_registry
+    )
+    JOBS_FOUND = Counter(
+        'jobs_found_total',
+        'Number of jobs found',
+        ['source', 'company'],
+        registry=_metrics_registry
+    )
 
 # User-Agent header to mimic a browser (some boards require it)
 UA_HEADERS = {
@@ -192,15 +337,43 @@ def cached_fetch(key_prefix: str, ttl: int = 60):
 # ----------------------------
 # Models
 # ----------------------------
+class Salary(BaseModel):
+    min: int
+    max: int
+    currency: str = "USD"
+    
+class JobRequirement(BaseModel):
+    type: str  # "must_have" or "nice_to_have"
+    description: str
+    
+class JobBenefit(BaseModel):
+    category: str  # "health", "pto", "equity", etc.
+    description: str
+    
 class JobItem(BaseModel):
     id: Optional[str] = None
     company: str
     title: str
     location: str
     link: str
-    status: str # Saved/Applied/Interview/Offer/Rejected
+    status: str  # Saved/Applied/Interview/Offer/Rejected
     next_action: str
     notes: str
+    salary: Optional[Salary] = None
+    department: Optional[str] = None
+    team: Optional[str] = None
+    requirements: List[JobRequirement] = []
+    benefits: List[JobBenefit] = []
+    application_date: Optional[datetime] = None
+    last_status_change: Optional[datetime] = None
+    interview_rounds: List[str] = []
+    response_time_days: Optional[int] = None
+    source: Optional[str] = None
+    remote_type: Optional[str] = None  # "remote", "hybrid", "onsite"
+    experience_level: Optional[str] = None
+    skills_matched: List[str] = []
+    skills_missing: List[str] = []
+    relevance_score: Optional[float] = None
 
 class MatchRequest(BaseModel):
     role: str
@@ -352,13 +525,32 @@ def gh_fetch(board: str) -> List[dict]:
 
 
 # Prometheus metrics using a dedicated registry to avoid duplicate registration
-if Counter and Histogram and CollectorRegistry:
-    _metrics_registry = CollectorRegistry()
-    REQUEST_COUNT = Counter('dj_requests_total', 'Total HTTP requests', registry=_metrics_registry)
-    REQUEST_LATENCY = Histogram('dj_request_latency_seconds', 'Request latency', registry=_metrics_registry)
-    CACHE_HITS = Counter('dj_cache_hits_total', 'Cache hits', registry=_metrics_registry)
-    CACHE_MISSES = Counter('dj_cache_misses_total', 'Cache misses', registry=_metrics_registry)
-    UPSTREAM_ERRORS = Counter('dj_upstream_errors_total', 'Upstream fetch errors', registry=_metrics_registry)
+metrics_registry = CollectorRegistry() if CollectorRegistry else None
+
+if Counter and Histogram and metrics_registry:
+    REQUEST_COUNT = Counter('dj_requests_total', 'Total HTTP requests', registry=metrics_registry)
+    REQUEST_LATENCY = Histogram('dj_request_latency_seconds', 'Request latency', registry=metrics_registry)
+    CACHE_HITS = Counter('dj_cache_hits_total', 'Cache hits', registry=metrics_registry)
+    CACHE_MISSES = Counter('dj_cache_misses_total', 'Cache misses', registry=metrics_registry)
+    UPSTREAM_ERRORS = Counter('dj_upstream_errors_total', 'Upstream fetch errors', registry=metrics_registry)
+    JOB_FETCH_DURATION = Histogram(
+        'job_fetch_duration_seconds',
+        'Time spent fetching jobs from sources',
+        ['source', 'company'],
+        registry=metrics_registry
+    )
+    JOB_FETCH_ERRORS = Counter(
+        'job_fetch_errors_total',
+        'Number of job fetch errors',
+        ['source', 'company'],
+        registry=metrics_registry
+    )
+    JOBS_FOUND = Counter(
+        'jobs_found_total',
+        'Number of jobs found',
+        ['source', 'company'],
+        registry=metrics_registry
+    )
 
 
 @app.get('/metrics')
@@ -366,8 +558,8 @@ def metrics():
     # If prometheus_client is installed and initialized we expose metrics from
     # the dedicated registry. Otherwise return a helpful message with next
     # steps for local development.
-    if generate_latest and CollectorRegistry and '_metrics_registry' in globals():
-        data = generate_latest(_metrics_registry)
+    if generate_latest and metrics_registry:
+        data = generate_latest(metrics_registry)
         from fastapi.responses import Response
         return Response(content=data, media_type=CONTENT_TYPE_LATEST)
     from fastapi.responses import PlainTextResponse
@@ -434,35 +626,103 @@ def filter_items(items: List[dict], q: Optional[str], role: Optional[str], quick
     if not items:
         return []
 
-    # Role synonyms
+    # Role synonyms and role-specific keywords
     role_terms = ROLE_QUERY_SYNONYMS.get(role or "", [])
+    role_keywords = []
+    role_category = ""
+    for category, roles in ROLES.items():
+        if role in roles:
+            role_keywords = roles[role]
+            role_category = category
+            break
+    
     # User query terms
     query_terms = [t.strip() for t in (q or "").split() if t.strip()]
-    # Merge
-    terms = list(dict.fromkeys([*role_terms, *query_terms]))  # unique order
+    
+    # Experience level terms
+    entry_terms = ["entry level", "junior", "associate", "new grad", "early career", "entry-level"]
+    mid_terms = ["mid level", "intermediate", "mid-senior", "mid-career"]
+    senior_terms = ["senior", "staff", "principal", "lead", "architect"]
+    
+    # Technology stack terms
+    tech_stack = {
+        "frontend": ["react", "vue", "angular", "javascript", "typescript", "html", "css"],
+        "backend": ["python", "java", "node", "go", "ruby", "php", "c#", "scala"],
+        "cloud": ["aws", "azure", "gcp", "kubernetes", "docker"],
+        "data": ["sql", "python", "r", "hadoop", "spark", "tableau", "power bi"],
+        "ml": ["tensorflow", "pytorch", "scikit-learn", "machine learning", "deep learning"]
+    }
+    
+    # Merge all terms
+    terms = list(dict.fromkeys([*role_terms, *query_terms, role or ""]))  # unique order
 
     filtered = []
     for it in items:
-        title = it.get("title","")
-        loc = it.get("location","")
-        ok = True
-
+        title = it.get("title", "").lower()
+        loc = it.get("location", "").lower()
+        description = it.get("description", "").lower() if it.get("description") else ""
+        department = it.get("department", "").lower()
+        
+        # Initialize scoring
+        score = 0
+        max_score = 10
+        
+        # Basic role matching (higher weight)
         if terms:
-            ok = text_contains_any(title, terms) or text_contains_any(loc, terms)
+            title_match = any(term.lower() in title for term in terms)
+            desc_match = description and any(term.lower() in description for term in terms)
+            dept_match = department and any(term.lower() in department for term in terms)
+            
+            if title_match:
+                score += 5
+            if desc_match:
+                score += 3
+            if dept_match:
+                score += 2
 
-        # quick filters
-        if ok and quick:
-            if quick == "remote":
-                ok = "remote" in title.lower() or "remote" in loc.lower()
-            elif quick == "internship":
-                ok = "intern" in title.lower()
-            elif quick == "entry":
-                ok = any(k in title.lower() for k in ["junior","entry","new grad","associate"])
+        # Role-specific keyword matching
+        if role_keywords:
+            keyword_matches = sum(1 for kw in role_keywords 
+                                if kw.lower() in title or kw.lower() in description)
+            score += min(3, keyword_matches)  # Cap at 3 points
+            
+        # Tech stack matching based on role category
+        if role_category:
+            relevant_tech = []
+            if role_category == "Software Engineering":
+                relevant_tech = tech_stack["frontend"] + tech_stack["backend"] + tech_stack["cloud"]
+            elif role_category == "Data Science":
+                relevant_tech = tech_stack["data"] + tech_stack["ml"]
+                
+            tech_matches = sum(1 for tech in relevant_tech 
+                             if tech in title or tech in description)
+            score += min(2, tech_matches)  # Cap at 2 points
+            
+        # Experience level matching
+        if quick:
+            if quick == "remote" and ("remote" in title.lower() or "remote" in loc.lower()):
+                score += 2
+            elif quick == "entry" and any(term in title.lower() for term in entry_terms):
+                score += 2
+            elif quick == "mid" and any(term in title.lower() for term in mid_terms):
+                score += 2
+            elif quick == "senior" and any(term in title.lower() for term in senior_terms):
+                score += 2
+                
+        # Add high-quality indicators
+        if "excellent" in description or "required" in description:
+            score += 1
+        if all(skill.lower() in description for skill in role_keywords[:3]):  # Core skills match
+            score += 2
+            
+        # Add to filtered list if meets minimum score threshold
+        if score >= 5:  # Minimum matching threshold
+            item = dict(it)
+            item["relevance_score"] = score
+            item["posted"] = item.get("posted") or datetime.now().isoformat()
+            filtered.append(item)
 
-        if ok:
-            filtered.append(it)
-
-    # De-dup prefer link, fallback to company+title+location
+    # De-duplicate and sort by relevance and date
     seen = set()
     unique = []
     for it in filtered:
@@ -470,13 +730,34 @@ def filter_items(items: List[dict], q: Optional[str], role: Optional[str], quick
         if lk:
             key = ("link", lk)
         else:
-            # fallback key
             key = ("fallback", (it.get("company",""), it.get("title",""), it.get("location","")))
         if key not in seen:
+            # Enhance item with additional metadata
+            it["matched_keywords"] = [kw for kw in role_keywords 
+                                    if kw.lower() in it.get("title", "").lower() 
+                                    or kw.lower() in it.get("description", "").lower()]
+            it["experience_level"] = next(
+                (level for level, terms in {
+                    "Entry Level": entry_terms,
+                    "Mid Level": mid_terms,
+                    "Senior Level": senior_terms
+                }.items() if any(term in it.get("title", "").lower() for term in terms)),
+                "Not Specified"
+            )
             unique.append(it)
             seen.add(key)
-
-    return unique[:100]
+    
+    # Sort by relevance score (primary) and post date (secondary)
+    sorted_items = sorted(
+        unique,
+        key=lambda x: (
+            x.get("relevance_score", 0),
+            datetime.fromisoformat(x.get("posted", "2000-01-01"))
+        ),
+        reverse=True
+    )
+    
+    return sorted_items[:100]
 
 # ----------------------------
 # Basic endpoints
@@ -513,20 +794,156 @@ def keyword_match(req: MatchRequest):
     return MatchResponse(found=found, missing=missing, bullets=bullets)
 
 # ----------------------------
+# Job Analytics Models
+# ----------------------------
+class JobAnalytics(BaseModel):
+    total_jobs: int
+    jobs_by_status: Dict[str, int]
+    jobs_by_company: Dict[str, int]
+    response_rates: Dict[str, float]
+    avg_response_time: float
+    skills_frequency: Dict[str, int]
+    salary_ranges: Dict[str, List[int]]
+    remote_distribution: Dict[str, int]
+    application_timeline: List[Dict[str, any]]
+
+# ----------------------------
 # Job Tracker (JSON storage)
 # ----------------------------
 @app.get("/jobs")
-def list_jobs():
+def list_jobs(
+    status: Optional[str] = None,
+    company: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None
+):
     items = read_json(JOBS_FILE, [])
+    
+    # Apply filters
+    if status:
+        items = [job for job in items if job.get("status") == status]
+    if company:
+        items = [job for job in items if job.get("company").lower() == company.lower()]
+    if date_from:
+        from_date = datetime.fromisoformat(date_from)
+        items = [job for job in items if job.get("application_date") 
+                and datetime.fromisoformat(job["application_date"]) >= from_date]
+    if date_to:
+        to_date = datetime.fromisoformat(date_to)
+        items = [job for job in items if job.get("application_date") 
+                and datetime.fromisoformat(job["application_date"]) <= to_date]
+    
     return {"items": items}
 
 @app.post("/jobs")
 def add_job(job: JobItem):
     items = read_json(JOBS_FILE, [])
     job.id = job.id or str(uuid4())
+    job.application_date = job.application_date or datetime.now()
+    job.last_status_change = datetime.now()
+    
+    # Calculate skills match if we have role data
+    if job.title:
+        role_keywords = []
+        for category, roles in ROLES.items():
+            for role_name, skills in roles.items():
+                if role_name.lower() in job.title.lower():
+                    role_keywords = skills
+                    break
+            if role_keywords:
+                break
+        
+        if role_keywords:
+            description = f"{job.title} {job.notes}".lower()
+            job.skills_matched = [skill for skill in role_keywords 
+                                if skill.lower() in description]
+            job.skills_missing = [skill for skill in role_keywords 
+                                if skill.lower() not in description]
+    
     items.append(job.dict())
     write_json(JOBS_FILE, items)
     return {"ok": True, "id": job.id}
+
+@app.get("/jobs/analytics")
+def get_job_analytics(date_from: Optional[str] = None, date_to: Optional[str] = None):
+    items = read_json(JOBS_FILE, [])
+    
+    # Filter by date range if provided
+    if date_from:
+        from_date = datetime.fromisoformat(date_from)
+        items = [job for job in items if job.get("application_date") 
+                and datetime.fromisoformat(job["application_date"]) >= from_date]
+    if date_to:
+        to_date = datetime.fromisoformat(date_to)
+        items = [job for job in items if job.get("application_date") 
+                and datetime.fromisoformat(job["application_date"]) <= to_date]
+    
+    # Calculate analytics
+    analytics = JobAnalytics(
+        total_jobs=len(items),
+        jobs_by_status={},
+        jobs_by_company={},
+        response_rates={},
+        avg_response_time=0,
+        skills_frequency={},
+        salary_ranges={},
+        remote_distribution={},
+        application_timeline=[]
+    )
+    
+    # Populate analytics
+    for job in items:
+        # Status distribution
+        status = job.get("status", "Unknown")
+        analytics.jobs_by_status[status] = analytics.jobs_by_status.get(status, 0) + 1
+        
+        # Company distribution
+        company = job.get("company", "Unknown")
+        analytics.jobs_by_company[company] = analytics.jobs_by_company.get(company, 0) + 1
+        
+        # Skills frequency
+        for skill in job.get("skills_matched", []):
+            analytics.skills_frequency[skill] = analytics.skills_frequency.get(skill, 0) + 1
+        
+        # Salary ranges
+        if job.get("salary"):
+            range_key = f"{job['salary']['min']//10000}0k-{job['salary']['max']//10000}0k"
+            if range_key not in analytics.salary_ranges:
+                analytics.salary_ranges[range_key] = []
+            analytics.salary_ranges[range_key].append(job["salary"]["max"])
+        
+        # Remote work distribution
+        remote_type = job.get("remote_type", "Unknown")
+        analytics.remote_distribution[remote_type] = analytics.remote_distribution.get(remote_type, 0) + 1
+        
+        # Application timeline
+        if job.get("application_date"):
+            analytics.application_timeline.append({
+                "date": job["application_date"],
+                "status": job.get("status"),
+                "company": job.get("company")
+            })
+    
+    # Calculate response rates and times
+    responded = [job for job in items if job.get("status") != "Applied"]
+    if items:
+        analytics.response_rates = {
+            "overall": len(responded) / len(items),
+            "by_company": {}
+        }
+        
+        response_times = []
+        for job in responded:
+            if job.get("application_date") and job.get("last_status_change"):
+                app_date = datetime.fromisoformat(job["application_date"])
+                status_date = datetime.fromisoformat(job["last_status_change"])
+                response_time = (status_date - app_date).days
+                response_times.append(response_time)
+                
+        if response_times:
+            analytics.avg_response_time = sum(response_times) / len(response_times)
+    
+    return analytics
 
 @app.put("/jobs/{job_id}")
 def update_job(job_id: str, job: JobItem):
@@ -550,6 +967,141 @@ def delete_job(job_id: str):
     items = [it for it in items if it.get("id") != job_id]
     write_json(JOBS_FILE, items)
     return {"ok": True}
+
+@app.get("/jobs/{job_id}/similar")
+def get_similar_jobs(job_id: str, limit: int = 5):
+    """Find similar jobs based on title, skills, and requirements"""
+    items = read_json(JOBS_FILE, [])
+    
+    # Find the target job
+    target_job = next((job for job in items if job.get("id") == job_id), None)
+    if not target_job:
+        raise HTTPException(404, detail="Job not found")
+    
+    # Create a feature vector for the target job
+    target_features = set()
+    
+    # Add normalized title words
+    title_words = set(target_job["title"].lower().split())
+    target_features.update(title_words)
+    
+    # Add skills
+    target_features.update(target_job.get("skills_matched", []))
+    
+    # Add requirements
+    for req in target_job.get("requirements", []):
+        req_words = set(req["description"].lower().split())
+        target_features.update(req_words)
+    
+    # Calculate similarity scores for all other jobs
+    similarity_scores = []
+    for job in items:
+        if job["id"] == job_id:
+            continue
+            
+        # Create feature vector for comparison job
+        job_features = set()
+        job_features.update(job["title"].lower().split())
+        job_features.update(job.get("skills_matched", []))
+        for req in job.get("requirements", []):
+            job_features.update(req["description"].lower().split())
+        
+        # Calculate Jaccard similarity
+        similarity = len(target_features.intersection(job_features)) / len(target_features.union(job_features))
+        
+        # Boost score for same company
+        if job["company"] == target_job["company"]:
+            similarity *= 1.2
+        
+        # Boost score for similar salary range if available
+        if target_job.get("salary") and job.get("salary"):
+            target_avg = (target_job["salary"]["min"] + target_job["salary"]["max"]) / 2
+            job_avg = (job["salary"]["min"] + job["salary"]["max"]) / 2
+            if abs(target_avg - job_avg) / target_avg < 0.2:  # Within 20%
+                similarity *= 1.1
+        
+        similarity_scores.append((similarity, job))
+    
+    # Sort by similarity and return top matches
+    similar_jobs = sorted(similarity_scores, key=lambda x: x[0], reverse=True)
+    return {
+        "items": [job for score, job in similar_jobs[:limit]],
+        "source_job": target_job
+    }
+
+@app.get("/jobs/recommendations")
+def get_job_recommendations(limit: int = 10):
+    """Get personalized job recommendations based on application history"""
+    items = read_json(JOBS_FILE, [])
+    
+    if not items:
+        return {"items": [], "reason": "No application history available"}
+    
+    # Analyze user's application patterns
+    applied_jobs = [job for job in items if job["status"] != "Rejected"]
+    if not applied_jobs:
+        return {"items": [], "reason": "No successful applications to base recommendations on"}
+    
+    # Extract key preferences
+    preferred_companies = Counter(job["company"] for job in applied_jobs)
+    preferred_titles = Counter(job["title"] for job in applied_jobs)
+    preferred_skills = Counter()
+    for job in applied_jobs:
+        preferred_skills.update(job.get("skills_matched", []))
+    
+    # Get active job listings
+    active_items = []
+    async def fetch_recommendations():
+        nonlocal active_items
+        # Use most common job title as search query
+        most_common_title = preferred_titles.most_common(1)[0][0]
+        for hint in COMPANY_SOURCE_HINTS.values():
+            try:
+                if hint["source"] == "greenhouse":
+                    items = await fetch_jobs_batch([hint["board"]], "greenhouse", most_common_title)
+                else:
+                    items = await fetch_jobs_batch([hint["board"]], "lever", most_common_title)
+                active_items.extend(items)
+            except Exception as e:
+                logger.error(f"Error fetching recommendations: {str(e)}")
+    
+    asyncio.run(fetch_recommendations())
+    
+    # Score jobs based on user preferences
+    scored_jobs = []
+    for job in active_items:
+        score = 0
+        
+        # Company preference
+        company_freq = preferred_companies.get(job["company"], 0)
+        score += (company_freq / len(applied_jobs)) * 3
+        
+        # Title similarity
+        title = job["title"].lower()
+        for preferred_title, freq in preferred_titles.most_common():
+            if preferred_title.lower() in title or title in preferred_title.lower():
+                score += (freq / len(applied_jobs)) * 2
+        
+        # Skills match
+        job_skills = set()
+        description = job.get("description", "").lower()
+        for skill, freq in preferred_skills.most_common():
+            if skill.lower() in description:
+                score += (freq / sum(preferred_skills.values()))
+        
+        if score > 0:
+            scored_jobs.append((score, job))
+    
+    # Sort by score and return top recommendations
+    recommendations = sorted(scored_jobs, key=lambda x: x[0], reverse=True)
+    return {
+        "items": [job for score, job in recommendations[:limit]],
+        "preferences": {
+            "top_companies": dict(preferred_companies.most_common(3)),
+            "top_titles": dict(preferred_titles.most_common(3)),
+            "top_skills": dict(preferred_skills.most_common(5))
+        }
+    }
 
 # ----------------------------
 # Quests & progress (local JSON)
@@ -662,36 +1214,243 @@ def feeds_lever(company: str, q: Optional[str]=None, role: Optional[str]=None, q
     items = filter_items(items, q, role, quick)
     return FeedResponse(items=[FeedItem(**it) for it in items])
 
-@app.get("/feeds/auto")
-def feeds_auto(org: str, q: Optional[str]=None, role: Optional[str]=None, quick: Optional[str]=None):
-    org_slug = (org or "").strip().lower()
-    items: List[dict] = []
+def fetch_jobs_from_api(role: str, source: str) -> List[dict]:
+    """Fetch jobs from company career pages and job boards."""
+    try:
+        items = []
+        headers = {**UA_HEADERS, "Accept": "application/json"}
+        
+        if source == "greenhouse":
+            # Fetch from Greenhouse API
+            for company, hint in COMPANY_SOURCE_HINTS.items():
+                if hint["source"] == "greenhouse":
+                    try:
+                        jobs = gh_fetch(hint["board"])
+                        filtered = [
+                            job for job in jobs
+                            if role.lower() in job.get("title", "").lower()
+                        ]
+                        items.extend(filtered)
+                    except Exception as e:
+                        logger.error(f"Error fetching from Greenhouse {company}: {str(e)}")
+        
+        elif source == "lever":
+            # Fetch from Lever API
+            for company, hint in COMPANY_SOURCE_HINTS.items():
+                if hint["source"] == "lever":
+                    try:
+                        jobs = lever_fetch(company)
+                        filtered = [
+                            job for job in jobs
+                            if role.lower() in job.get("title", "").lower()
+                        ]
+                        items.extend(filtered)
+                    except Exception as e:
+                        logger.error(f"Error fetching from Lever {company}: {str(e)}")
+        
+        return items
+    except Exception as e:
+        logger.error(f"Error fetching from {source}: {str(e)}")
+        return []
 
-    hint = COMPANY_SOURCE_HINTS.get(org_slug)
-    tried = []
-
-    def safe_extend(func, *args):
+async def fetch_with_timeout(url: str, timeout: int = 30) -> dict:
+    """Fetch URL with timeout and retries"""
+    for attempt in range(MAX_RETRIES):
         try:
-            res = func(*args)
-            if res:
-                items.extend(res)
-        except Exception:
-            pass
+            async with async_client.stream('GET', url, timeout=timeout) as response:
+                response.raise_for_status()
+                return await response.json()
+        except (httpx.TimeoutException, httpx.HTTPError) as e:
+            if attempt == MAX_RETRIES - 1:
+                raise
+            await asyncio.sleep(BACKOFF_FACTOR ** attempt)
 
-    if hint:
-        # Try hinted source first
-        if hint["source"] == "greenhouse":
-            tried.append(f"gh:{hint['board']}")
-            safe_extend(gh_fetch, hint["board"])
+async def fetch_jobs_batch(companies: List[str], source: str, role: str) -> List[dict]:
+    """Fetch jobs from multiple companies in parallel"""
+    tasks = []
+    for company in companies:
+        if source == "greenhouse":
+            url = f"https://boards.greenhouse.io/{company}/jobs?format=json"
+        else:  # lever
+            url = f"https://api.lever.co/v0/postings/{company}?mode=json"
+        tasks.append(fetch_with_timeout(url))
+    
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    jobs = []
+    for company, result in zip(companies, results):
+        if isinstance(result, Exception):
+            logger.error(f"Error fetching from {company}: {str(result)}")
+            continue
+            
+        try:
+            if source == "greenhouse":
+                items = result.get("jobs", [])
+                jobs.extend([{
+                    "source": "greenhouse",
+                    "company": company,
+                    "title": job.get("title", ""),
+                    "location": (job.get("location") or {}).get("name", ""),
+                    "link": job.get("absolute_url", ""),
+                    "department": job.get("department", ""),
+                    "description": job.get("description", ""),
+                    "requirements": job.get("requirements", ""),
+                    "posted": job.get("updated_at", "")
+                } for job in items])
+            else:
+                items = result if isinstance(result, list) else []
+                jobs.extend([{
+                    "source": "lever",
+                    "company": company,
+                    "title": job.get("text", ""),
+                    "location": job.get("categories", {}).get("location", ""),
+                    "link": job.get("hostedUrl", "") or job.get("applyUrl", ""),
+                    "department": job.get("categories", {}).get("department", ""),
+                    "description": job.get("description", ""),
+                    "requirements": job.get("lists", {}).get("requirements", []),
+                    "posted": job.get("createdAt", "")
+                } for job in items])
+        except Exception as e:
+            logger.error(f"Error processing {company} data: {str(e)}")
+            continue
+            
+    return jobs
+
+@app.get("/feeds/auto")
+async def feeds_auto(
+    org: str = "", 
+    q: Optional[str]=None, 
+    role: Optional[str]=None, 
+    quick: Optional[str]=None,
+    salary_min: Optional[int]=None,
+    salary_max: Optional[int]=None,
+    remote_only: Optional[bool]=False,
+    experience_level: Optional[str]=None
+):
+    """
+    Enhanced job feed endpoint with:
+    - Async parallel fetching
+    - Salary filtering
+    - Remote work filtering
+    - Experience level filtering
+    - Improved error handling
+    """
+    if not role:
+        return {"items": [], "error": "Role is required"}
+        
+    items: List[dict] = []
+    
+    try:
+        greenhouse_companies = []
+        lever_companies = []
+        
+        # Organize companies by source
+        if not org or org == "All Platforms":
+            for company, hint in COMPANY_SOURCE_HINTS.items():
+                if hint["source"] == "greenhouse":
+                    greenhouse_companies.append(hint["board"])
+                else:
+                    lever_companies.append(company)
         else:
-            tried.append(f"lever:{hint['company']}")
-            safe_extend(lever_fetch, hint["company"])
+            org_slug = org.strip().lower()
+            hint = COMPANY_SOURCE_HINTS.get(org_slug)
+            if hint:
+                if hint["source"] == "greenhouse":
+                    greenhouse_companies = [hint["board"]]
+                else:
+                    lever_companies = [org_slug]
+            else:
+                # Try both sources as fallback
+                greenhouse_companies = [org_slug]
+                lever_companies = [org_slug]
+        
+        # Fetch jobs in parallel
+        async with asyncio.TaskGroup() as tg:
+            gh_task = None
+            lever_task = None
+            
+            if greenhouse_companies:
+                gh_task = tg.create_task(fetch_jobs_batch(greenhouse_companies, "greenhouse", role))
+            if lever_companies:
+                lever_task = tg.create_task(fetch_jobs_batch(lever_companies, "lever", role))
+            
+        # Collect results
+        if gh_task:
+            items.extend(gh_task.result())
+        if lever_task:
+            items.extend(lever_task.result())
+            
+        # Extract salary information
+        for item in items:
+            if not item.get("salary_range"):
+                desc = item.get("description", "").lower()
+                # Simple salary extraction - could be improved with ML/regex
+                salary_matches = re.findall(r'\$(\d{2,3})[k,-]\s*(\d{2,3})k', desc)
+                if salary_matches:
+                    min_sal, max_sal = salary_matches[0]
+                    item["salary_range"] = {
+                        "min": int(min_sal) * 1000,
+                        "max": int(max_sal) * 1000
+                    }
+                    
+        # Apply filters
+        if salary_min:
+            items = [it for it in items 
+                    if it.get("salary_range") and it["salary_range"]["max"] >= salary_min]
+        if salary_max:
+            items = [it for it in items 
+                    if it.get("salary_range") and it["salary_range"]["min"] <= salary_max]
+        if remote_only:
+            items = [it for it in items 
+                    if "remote" in it.get("location", "").lower() 
+                    or "remote" in it.get("title", "").lower()
+                    or "remote" in it.get("description", "").lower()]
+        if experience_level:
+            level_keywords = {
+                "entry": ["entry", "junior", "associate", "new grad"],
+                "mid": ["mid", "intermediate", "mid-level"],
+                "senior": ["senior", "lead", "principal", "staff"]
+            }.get(experience_level.lower(), [])
 
-    # Try both sources as fallback (in case hint was stale)
-    if f"gh:{org_slug}" not in tried:
-        safe_extend(gh_fetch, org_slug)
-    if f"lever:{org_slug}" not in tried:
-        safe_extend(lever_fetch, org_slug)
+        # Apply filters and ensure recent jobs
+        filtered = filter_items(items, q, role, quick)
+        
+        # Filter for last 7 days and add dates for sorting
+        seven_days_ago = datetime.now() - timedelta(days=7)
+        recent_items = []
+        
+        for item in filtered:
+            try:
+                # Add post date if missing
+                if not item.get("posted"):
+                    item["posted"] = datetime.now().isoformat()
+                
+                # Parse date and filter
+                post_date = datetime.fromisoformat(item["posted"].split("T")[0])
+                if post_date >= seven_days_ago:
+                    recent_items.append(item)
+            except (ValueError, AttributeError):
+                # Skip items with invalid dates
+                continue
+        
+        # Sort by date (newest first)
+        recent_items.sort(
+            key=lambda x: datetime.fromisoformat(x.get("posted", "2000-01-01").split("T")[0]),
+            reverse=True
+        )
+        
+        if not recent_items:
+            return {
+                "items": [],
+                "message": "No recent jobs found. Try adjusting your search criteria or checking more companies."
+            }
+            
+        return {"items": recent_items}
+        
+    except Exception as e:
+        logger.error(f"Error in feeds_auto: {str(e)}")
+        return {"items": [], "error": "Failed to fetch jobs. Please try again."}
 
-    filtered = filter_items(items, q, role, quick)
-    return {"items": filtered, "hintUsed": hint is not None}
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8080)

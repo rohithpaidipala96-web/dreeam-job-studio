@@ -1,0 +1,65 @@
+{
+  "IT Support / Help Desk": [
+    {
+      "question": "How would you handle an urgent printer issue affecting multiple users?",
+      "category": "Technical Support",
+      "difficulty": "Medium",
+      "sample_answer": "I would first check the print server status, then verify network connectivity. If those are fine, I'd check the printer's physical status and queue. For immediate workaround, I'd redirect users to alternate printers while resolving the root cause.",
+      "tips": [
+        "Emphasize prioritization skills",
+        "Mention communication with affected users",
+        "Discuss documentation of the issue"
+      ]
+    },
+    {
+      "question": "Describe your process for troubleshooting a user who can't access their network drive.",
+      "category": "Network Support",
+      "difficulty": "Medium",
+      "sample_answer": "First, I'd verify the user's credentials and permissions. Then check network connectivity and mapped drive settings. If needed, I'd try remapping the drive or check for any group policy issues. Throughout the process, I'd keep the user informed of progress.",
+      "tips": [
+        "Show systematic approach",
+        "Highlight communication skills",
+        "Mention documentation practices"
+      ]
+    }
+  ],
+  "NOC / SOC Tier 1": [
+    {
+      "question": "What steps would you take when you receive a high-severity alert from your SIEM?",
+      "category": "Security Operations",
+      "difficulty": "Hard",
+      "sample_answer": "I would first validate the alert by checking logs and correlation rules. Then assess the scope and impact. If confirmed, I'd follow the incident response playbook, escalate if needed, and document all actions taken.",
+      "tips": [
+        "Demonstrate knowledge of SIEM tools",
+        "Show incident response process understanding",
+        "Emphasize documentation importance"
+      ]
+    }
+  ],
+  "QA Analyst / Business Analyst": [
+    {
+      "question": "How do you write effective test cases for a new feature?",
+      "category": "Testing",
+      "difficulty": "Medium",
+      "sample_answer": "I start by reviewing requirements and acceptance criteria. Then create a test matrix covering positive and negative scenarios. Each test case includes preconditions, steps, expected results, and actual results. I also consider edge cases and boundary testing.",
+      "tips": [
+        "Mention test case management tools",
+        "Discuss traceability to requirements",
+        "Include test data handling"
+      ]
+    }
+  ],
+  "Junior Data Analyst": [
+    {
+      "question": "How would you clean and prepare a dataset for analysis?",
+      "category": "Data Preparation",
+      "difficulty": "Medium",
+      "sample_answer": "I would first check for missing values and decide on handling strategy (remove or impute). Then look for outliers and inconsistencies. Use pandas for data cleaning, handle duplicates, and ensure proper data types. Finally, document all cleaning steps taken.",
+      "tips": [
+        "Mention specific Python libraries",
+        "Discuss data quality checks",
+        "Emphasize documentation importance"
+      ]
+    }
+  ]
+}

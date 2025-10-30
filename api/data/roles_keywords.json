@@ -1,6 +1,67 @@
 {
-  "IT Support / Help Desk": ["Active Directory","Group Policy","Windows 10","Windows 11","macOS","ServiceNow","Ticketing","Printer troubleshooting","VPN","Outlook","O365","Intune","Jamf","SCCM","Remote Desktop"],
-  "NOC / SOC Tier 1": ["SIEM","Splunk","Elastic","Kibana","Log monitoring","Incident response","Runbooks","Ticketing","On-call","TLS","Firewall","IDS","IPS"],
-  "QA Analyst / Business Analyst": ["Test cases","Test plan","Bug report","Jira","Agile","UAT","API testing","Postman","SQL","Requirements gathering","Stakeholders","Acceptance criteria"],
-  "Junior Data Analyst": ["Excel","Pivot tables","VLOOKUP","JOIN","SQL","Python","Pandas","Matplotlib","CSV","Dashboard","ETL","Data cleaning"]
+  "Software Development": {
+    "Frontend Developer": ["React", "Angular", "Vue.js", "JavaScript", "TypeScript", "HTML5", "CSS3", "SASS", "Webpack", "Responsive Design", "UI/UX", "Web Accessibility", "PWA", "SPA"],
+    "Backend Developer": ["Node.js", "Python", "Java", "C#", ".NET", "PHP", "Ruby", "Go", "REST API", "GraphQL", "Microservices", "SQL", "NoSQL", "Redis", "Message Queues"],
+    "Full Stack Developer": ["MERN Stack", "MEAN Stack", "JavaScript", "TypeScript", "Python", "Java", "DevOps", "Cloud Services", "Database Design", "System Architecture"],
+    "Mobile Developer": ["iOS", "Swift", "Android", "Kotlin", "React Native", "Flutter", "Mobile UI", "App Store", "Play Store", "Mobile Security", "Cross-platform"],
+    "DevOps Engineer": ["AWS", "Azure", "GCP", "Docker", "Kubernetes", "Jenkins", "GitLab CI", "Terraform", "Ansible", "Monitoring", "Linux", "Shell Scripting"]
+  },
+  "Data & Analytics": {
+    "Data Scientist": ["Python", "R", "Machine Learning", "Deep Learning", "TensorFlow", "PyTorch", "Statistics", "A/B Testing", "Big Data", "Neural Networks", "NLP"],
+    "Data Engineer": ["Apache Spark", "Hadoop", "ETL", "SQL", "Python", "Data Warehousing", "Data Lakes", "Airflow", "Kafka", "Data Modeling", "Big Data"],
+    "Data Analyst": ["SQL", "Python", "R", "Excel", "Power BI", "Tableau", "Data Visualization", "Statistical Analysis", "Business Intelligence", "Data Cleaning"],
+    "Machine Learning Engineer": ["Python", "TensorFlow", "PyTorch", "Scikit-learn", "Deep Learning", "MLOps", "Model Deployment", "Feature Engineering"]
+  },
+  "Product & Design": {
+    "Product Manager": ["Product Strategy", "Agile", "Scrum", "User Stories", "Roadmap", "Stakeholder Management", "Market Research", "Analytics", "A/B Testing"],
+    "UX Designer": ["User Research", "Wireframing", "Prototyping", "Figma", "Sketch", "Adobe XD", "Information Architecture", "Usability Testing", "Design Systems"],
+    "UI Designer": ["Visual Design", "Typography", "Color Theory", "Adobe Creative Suite", "Figma", "Sketch", "Design Systems", "Responsive Design"],
+    "Product Designer": ["UI/UX", "Design Systems", "User Research", "Prototyping", "Visual Design", "Design Thinking", "User Testing", "Accessibility"]
+  },
+  "Business & Management": {
+    "Project Manager": ["Agile", "Scrum", "JIRA", "Risk Management", "Budgeting", "Stakeholder Management", "MS Project", "Team Leadership"],
+    "Business Analyst": ["Requirements Gathering", "Process Modeling", "SQL", "Data Analysis", "BPMN", "Agile", "Use Cases", "User Stories"],
+    "Product Owner": ["Agile", "Scrum", "Backlog Management", "User Stories", "Stakeholder Management", "Product Vision", "ROI Analysis"],
+    "Account Manager": ["Client Relations", "Sales", "Business Development", "CRM", "Contract Negotiation", "Strategic Planning", "Relationship Building"]
+  },
+  "Marketing & Growth": {
+    "Digital Marketing Manager": ["SEO", "SEM", "Google Analytics", "Social Media", "Content Strategy", "Email Marketing", "Marketing Automation", "A/B Testing"],
+    "Growth Marketer": ["User Acquisition", "Retention", "A/B Testing", "Analytics", "Marketing Automation", "SEO", "PPC", "Content Marketing"],
+    "Content Marketing": ["Content Strategy", "SEO", "Copywriting", "Social Media", "Analytics", "Email Marketing", "WordPress", "Editorial Planning"],
+    "SEO Specialist": ["Keyword Research", "On-page SEO", "Technical SEO", "Link Building", "Google Analytics", "Content Strategy", "SEO Tools"]
+  },
+  "Operations & Support": {
+    "IT Support": ["Help Desk", "Windows", "Mac OS", "Active Directory", "Network Troubleshooting", "Hardware Support", "Software Support", "ITIL"],
+    "Systems Administrator": ["Windows Server", "Linux", "Active Directory", "Network Administration", "Security", "Cloud Services", "Scripting"],
+    "Database Administrator": ["SQL", "Oracle", "PostgreSQL", "MySQL", "Database Design", "Performance Tuning", "Backup & Recovery", "Security"],
+    "Network Engineer": ["Cisco", "Routing", "Switching", "Security", "VPN", "CCNA", "Network Design", "Troubleshooting"]
+  },
+  "Security": {
+    "Security Engineer": ["Network Security", "Application Security", "Cloud Security", "Penetration Testing", "Security Tools", "Incident Response", "SIEM"],
+    "Security Analyst": ["Threat Analysis", "Incident Response", "SIEM", "Vulnerability Assessment", "Security Tools", "Forensics", "Compliance"],
+    "Security Architect": ["Security Architecture", "Risk Assessment", "Compliance", "IAM", "Cloud Security", "Network Security", "Security Frameworks"]
+  },
+  "Cloud Computing": {
+    "Cloud Architect": ["AWS", "Azure", "GCP", "Cloud Architecture", "Microservices", "Serverless", "Security", "Cost Optimization"],
+    "Cloud Engineer": ["AWS", "Azure", "GCP", "IaC", "Docker", "Kubernetes", "Cloud Security", "Monitoring"],
+    "Site Reliability Engineer": ["Linux", "Automation", "Monitoring", "Incident Response", "Performance Tuning", "DevOps", "Cloud Platforms"]
+  },
+  "Artificial Intelligence": {
+    "AI Engineer": ["Machine Learning", "Deep Learning", "NLP", "Computer Vision", "TensorFlow", "PyTorch", "AI Ethics", "Model Deployment"],
+    "ML Ops Engineer": ["ML Pipeline", "Model Deployment", "Docker", "Kubernetes", "CI/CD", "Monitoring", "Version Control", "Cloud Platforms"],
+    "Research Scientist": ["Machine Learning", "Deep Learning", "Research", "Publications", "Algorithm Development", "Mathematics", "Statistics"]
+  },
+  "Quality Assurance": {
+    "QA Engineer": ["Test Planning", "Manual Testing", "Automated Testing", "Selenium", "API Testing", "Performance Testing", "Bug Tracking"],
+    "Test Automation Engineer": ["Selenium", "Cypress", "TestNG", "JUnit", "Python", "Java", "CI/CD", "Test Frameworks"],
+    "Performance Engineer": ["JMeter", "LoadRunner", "Performance Testing", "Monitoring", "Optimization", "Benchmarking", "Analysis"]
+  },
+  "Healthcare Technology": {
+    "Health Informatics": ["EMR/EHR", "HL7", "FHIR", "Healthcare IT", "Data Analysis", "Clinical Systems", "HIPAA"],
+    "Healthcare Software Developer": ["Healthcare Systems", "EMR Integration", "HL7", "FHIR", "HIPAA", "Medical Devices", "Clinical Applications"]
+  },
+  "Finance Technology": {
+    "FinTech Developer": ["Payment Systems", "Banking APIs", "Security", "Blockchain", "Financial Systems", "Compliance", "Risk Management"],
+    "Quantitative Analyst": ["Python", "R", "Financial Models", "Statistics", "Risk Analysis", "Machine Learning", "Financial Markets"]
+  }
 }
